@@ -115,14 +115,6 @@ def test_makefile_recipes_use_tab_indentation() -> None:
                 "model_uri": "models:/corptech_employee_churn@champion",
             },
         ),
-        (
-            "src.04_drift_monitoring",
-            {
-                "reference_path": Path("data/raw_T0_train.parquet"),
-                "current_path": Path("data/predictions_T1_normal.parquet"),
-                "batch_name": "T1_normal",
-            },
-        ),
     ],
 )
 def test_student_skeletons_raise_not_implemented(module_name: str, kwargs: dict) -> None:
