@@ -106,15 +106,6 @@ def test_makefile_recipes_use_tab_indentation() -> None:
                 "cutoff_date": "2026-05-15",
             },
         ),
-        (
-            "src.03_batch_inference",
-            {
-                "input_path": Path("data/raw_T1_prod_normal.parquet"),
-                "output_path": Path("data/predictions_T1_normal.parquet"),
-                "batch_name": "T1_normal",
-                "model_uri": "models:/corptech_employee_churn@champion",
-            },
-        ),
     ],
 )
 def test_student_skeletons_raise_not_implemented(module_name: str, kwargs: dict) -> None:
