@@ -84,7 +84,7 @@ make monitor
 | MinIO Console | `http://localhost:9001` | `minioadmin` / `minioadmin` |
 | Prometheus | `http://localhost:9090` | — |
 | Pushgateway | `http://localhost:9091` | — |
-| Grafana | `http://localhost:3000` | `admin` / `admin` |
+| Grafana | `http://localhost:3000` | Sign in as `admin` with your local Grafana password. |
 
 ---
 
@@ -120,5 +120,6 @@ docker compose logs -f grafana mlflow
 - **Grafana Alerts & Prometheus Scrape Cadence:** Prometheus scrapes Pushgateway every `5s` (`infra/prometheus/prometheus.yml`) and Grafana evaluates provisioned alert rules every `10s` (`infra/grafana/provisioning/alerting/drift_alerts.yml`). Wait ~15 seconds after `make monitor` before refreshing `http://localhost:3000/alerting/list` or checking:
   ```bash
   curl -fsS http://localhost:9091/metrics | grep mlops_
-  curl -fsS -u admin:admin http://localhost:3000/api/alertmanager/grafana/api/v2/alerts
+  # curl prompts for the local Grafana password. Keep it out of shell history.
+  curl -fsS --user admin http://localhost:3000/api/alertmanager/grafana/api/v2/alerts
   ```
