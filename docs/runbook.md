@@ -29,7 +29,7 @@
 ## 2. Downloading & Seeding Datasets (`T0`, `T1`, `T2`)
 
 ### Primary: Cloudflare R2 Landing Dataset (same bucket as `spark-lakehouse-starter`)
-1. Populate `R2_ACCOUNT_ID`, `R2_BUCKET_NAME`, `R2_PREFIX=course-2026`, `R2_STUDENT_ACCESS_KEY_ID`, and `R2_STUDENT_SECRET_ACCESS_KEY` in `.env` (or pass `--url` / set `DATASET_DOWNLOAD_URL`).
+1. Populate `R2_ACCOUNT_ID`, `R2_BUCKET_NAME`, `R2_PREFIX=course-2026/archives`, `R2_STUDENT_ACCESS_KEY_ID`, and `R2_STUDENT_SECRET_ACCESS_KEY` in `.env` (or pass `--url` / set `DATASET_DOWNLOAD_URL`).
 2. Download & verify checksums into `./data/landing`:
    ```bash
    ./scripts/download_data.sh

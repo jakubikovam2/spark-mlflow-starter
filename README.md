@@ -74,7 +74,7 @@ spark-mlflow-starter/
 ### 1. Configure Environment & Start the Local MLOps Stack
 ```bash
 cp .env.example .env
-# Fill in R2_ACCOUNT_ID, R2_BUCKET_NAME, R2_PREFIX=course-2026,
+# Fill in R2_ACCOUNT_ID, R2_BUCKET_NAME, R2_PREFIX=course-2026/archives,
 # R2_STUDENT_ACCESS_KEY_ID, and R2_STUDENT_SECRET_ACCESS_KEY in .env
 # (the same Cloudflare R2 credentials used in spark-lakehouse-starter).
 make up          # Windows PowerShell: .\scripts\run.ps1 -Task up

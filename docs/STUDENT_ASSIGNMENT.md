@@ -10,9 +10,9 @@ Rather than running one-off notebooks, you will build a 4-stage production MLOps
 
 ## 2. Dataset & Production Time-Splits
 
-You work on the **exact same 200-day CorpTech dataset** hosted in Cloudflare R2 (`R2_PREFIX=course-2026`) as `spark-lakehouse-starter`:
+You work on the **exact same 200-day CorpTech dataset** hosted in Cloudflare R2 (`R2_PREFIX=course-2026/archives`) as `spark-lakehouse-starter`:
 
-1. Copy `.env.example` to `.env` and fill in your instructor-provided `R2_ACCOUNT_ID`, `R2_BUCKET_NAME`, `R2_PREFIX=course-2026`, `R2_STUDENT_ACCESS_KEY_ID`, and `R2_STUDENT_SECRET_ACCESS_KEY` (or optional `DATASET_DOWNLOAD_URL`).
+1. Copy `.env.example` to `.env` and fill in your instructor-provided `R2_ACCOUNT_ID`, `R2_BUCKET_NAME`, `R2_PREFIX=course-2026/archives`, `R2_STUDENT_ACCESS_KEY_ID`, and `R2_STUDENT_SECRET_ACCESS_KEY` (or optional `DATASET_DOWNLOAD_URL`).
 2. Download and SHA-256-verify the landing payload into `./data/landing`:
    - **macOS / Linux / Git Bash:** `./scripts/download_data.sh` *(or `make download-data`)*
    - **Windows PowerShell:** `.\scripts\download_data.ps1` *(or `.\scripts\run.ps1 -Task download-data`)*
