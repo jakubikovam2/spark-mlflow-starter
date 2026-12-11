@@ -1,29 +1,27 @@
-"""Milestone 1: PySpark feature engineering & Feast offline/online materialization.
-
-TODO (Student Deliverable):
-1. Initialize a SparkSession via `src.common.spark_session.get_spark_session`.
-2. Read the input Parquet dataset (default: `data/raw_T0_train.parquet`).
-3. Compute rolling 7-day and 30-day behavioral features per `emp_id` ordered by
-   `event_timestamp` using PySpark `Window` functions (no future leakage!):
-   - `avg_daily_hours_7d`, `avg_daily_hours_30d`
-   - `overtime_days_7d` (days with `daily_hours > 9.0`)
-   - `weekend_work_days_30d`
-   - `avg_billable_ratio_30d`
-   - `created_timestamp` (`current_timestamp()`)
-4. Write the resulting feature table as Parquet to MinIO (`s3a://feast-offline/...`
-   or via pyarrow/s3fs to `s3://feast-offline/...`) ensuring UTC timestamps.
-5. Unless `--skip-materialize` is set:
-   - Run `FeatureStore(repo_path=feast_repo).apply(...)` (or `feast apply`).
-   - Materialize features into Redis online store (`store.materialize(...)`).
-   - Verify a sample `store.get_historical_features(...)` call succeeds without leakage.
-"""
+"""Build the offline employee table, then verify Feast historical and online reads."""
 
 from __future__ import annotations
 
 import argparse
+from datetime import timedelta
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import urlparse
 
-from feature_repo.features import OFFLINE_FEATURES_URI
+import boto3
+import pandas as pd
+from feast import FeatureStore
+from pyspark.sql import functions as F
+
+from feature_repo.features import (
+    FEATURES,
+    OFFLINE_FEATURES_URI,
+    S3_ENDPOINT_URL,
+    definitions,
+    employee,
+    rolling_features,
+)
+from src.common.spark_session import get_spark_session
 
 
 def run(
@@ -32,12 +30,64 @@ def run(
     feast_repo: Path = Path("feature_repo"),
     skip_materialize: bool = False,
 ) -> None:
-    """Compute PySpark rolling features and materialize them into Feast."""
-    # TODO (Student — Milestone 1): Implement PySpark Window feature engineering
-    # and Feast offline/online materialization.
-    raise NotImplementedError(
-        "TODO (Milestone 1): Implement PySpark rolling features and Feast materialization."
+    spark = get_spark_session(
+        "employee-features",
+        extra_conf={"spark.sql.parquet.outputTimestampType": "TIMESTAMP_MICROS"},
     )
+    try:
+        table = rolling_features(spark.read.parquet(str(input_path))).select(
+            "emp_id", "event_timestamp", *FEATURES, F.current_timestamp().alias("created_timestamp")
+        )
+        with TemporaryDirectory() as tmp:
+            # Feast's file source reads one object, whereas Spark writes a directory.
+            table.coalesce(1).write.parquet(f"{tmp}/features")
+            part = next(Path(tmp).glob("features/part-*.parquet"))
+            checks = pd.read_parquet(
+                part, columns=["emp_id", "event_timestamp", "avg_daily_hours_7d"]
+            )
+            dest = urlparse(output_uri)
+            if dest.scheme != "s3":
+                raise ValueError("Expected an s3:// output URI")
+            boto3.client("s3", endpoint_url=S3_ENDPOINT_URL).upload_file(
+                str(part), dest.netloc, dest.path.lstrip("/")
+            )
+            print(f"Wrote {len(checks)} rows to {output_uri}")
+    finally:
+        spark.stop()
+    if skip_materialize:
+        return
+
+    sync(feast_repo, output_uri, checks)
+
+
+def sync(feast_repo, output_uri, checks):
+    store = FeatureStore(repo_path=str(feast_repo))
+    source, view = definitions(output_uri)
+    store.apply([employee, source, view])
+    dates = checks.event_timestamp
+    store.materialize(
+        start_date=dates.min().to_pydatetime(),
+        end_date=dates.max().to_pydatetime() + timedelta(seconds=1),
+        feature_views=[view.name],
+    )
+    key = ["emp_id", "event_timestamp"]
+    sample = checks.sort_values(key).iloc[[0, 6, 30, -1]]
+    refs = [f"{view.name}:avg_daily_hours_7d"]
+    historical = store.get_historical_features(entity_df=sample[key].copy(), features=refs).to_df()
+    pd.testing.assert_frame_equal(
+        historical.set_index(key).sort_index(),
+        sample.set_index(key).sort_index(),
+        check_dtype=False,
+        check_index_type=False,
+        check_exact=False,
+    )
+    latest = checks.loc[dates == dates.max()].sort_values("emp_id").iloc[0]
+    online = store.get_online_features(
+        features=refs, entity_rows=[{"emp_id": latest.emp_id}]
+    ).to_dict()
+    if online["avg_daily_hours_7d"][0] != latest.avg_daily_hours_7d:
+        raise ValueError("Redis value differs from latest offline feature")
+    print("Historical sample matches Spark. Latest Redis values:", online)
 
 
 def parse_args() -> argparse.Namespace:

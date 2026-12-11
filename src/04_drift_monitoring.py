@@ -155,9 +155,13 @@ def evaluate_drift(
     if has_pred_in_both:
         eval_cols.append("prediction_proba")
 
-    metrics_list: list[Any] = [DataDriftPreset(method="psi")]
+    metrics_list: list[Any] = [
+        DataDriftPreset(columns=monitored_cols, method="psi", drift_share=DRIFT_SHARE_THRESHOLD)
+    ]
     if has_pred_in_both:
-        metrics_list.append(ValueDrift(column="prediction_proba", method="psi"))
+        metrics_list.append(
+            ValueDrift(column="prediction_proba", method="psi", threshold=PREDICTION_PSI_THRESHOLD)
+        )
     if "enps_score" in eval_cols:
         metrics_list.append(MissingValueCount(column="enps_score"))
 
@@ -341,6 +345,25 @@ def log_drift_run_to_postgres(summary: DriftSummary, settings: Settings) -> None
     LOGGER.info("Logged drift_runs row for batch=%s to Postgres.", summary.batch_name)
 
 
+def score_reference(reference: pd.DataFrame, settings: Settings, version: str) -> Any:
+    """Score the T0 employee-days using the same immutable version as the batch."""
+    import mlflow
+
+    from feature_repo.features import OFFLINE_FEATURES_URI
+
+    mlflow.set_tracking_uri(settings.mlflow_tracking_uri)
+    model = mlflow.sklearn.load_model(f"models:/{settings.mlflow_model_name}/{version}")
+    keys = ["emp_id", "event_timestamp"]
+    names = list(model.feature_names_in_)
+    offline = pd.read_parquet(
+        OFFLINE_FEATURES_URI,
+        columns=keys + names,
+        storage_options={"endpoint_url": settings.s3_endpoint_url},
+    ).set_index(keys, verify_integrity=True)
+    aligned = offline.loc[reference.set_index(keys).index]
+    return model.predict_proba(aligned[names])[:, 1]
+
+
 def run(
     reference_path: Path,
     current_path: Path,
@@ -358,6 +381,15 @@ def run(
     ref_df = pd.read_parquet(reference_path)
     curr_df = pd.read_parquet(current_path)
     model_version = resolve_model_version(curr_df, settings)
+    if "batch_name" in curr_df and not curr_df["batch_name"].eq(batch_name).all():
+        raise ValueError("Batch name does not match scored file")
+    if (
+        "prediction_proba" not in ref_df
+        and "prediction_proba" in curr_df
+        and "model_uri" in curr_df
+        and model_version.isdigit()
+    ):
+        ref_df["prediction_proba"] = score_reference(ref_df, settings, model_version)
 
     summary = evaluate_drift(
         ref_df=ref_df,

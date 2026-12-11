@@ -188,12 +188,15 @@ def score_dataframe(
             LOGGER.warning(
                 "Model predict_proba rejected NaNs; applying median fallback on inference copy."
             )
-            raw_proba = np.asarray(
-                native.predict_proba(_impute_numeric_fallback(x_infer)), dtype=float
-            )
+            x_infer = _impute_numeric_fallback(x_infer)
+            raw_proba = np.asarray(native.predict_proba(x_infer), dtype=float)
         proba = raw_proba[:, 1] if raw_proba.ndim == 2 and raw_proba.shape[1] >= 2 else raw_proba
         proba = np.clip(np.ravel(proba), 0.0, 1.0)
-        preds = (proba >= threshold).astype(np.int32)
+        # Respect the decision threshold fitted into the registered pipeline.
+        if hasattr(native, "predict"):
+            preds = np.asarray(native.predict(x_infer), dtype=np.int32).ravel()
+        else:
+            preds = (proba >= threshold).astype(np.int32)
         return preds, proba
 
     try:
@@ -230,8 +233,10 @@ def run(
     enriched_df = compute_rolling_features(raw_df)
 
     LOGGER.info("Loading model strictly from MLflow Registry URI: %s", model_uri)
-    pyfunc_model = mlflow.pyfunc.load_model(model_uri)
     model_version = resolve_model_version(model_uri, settings.mlflow_tracking_uri)
+    pyfunc_model = mlflow.pyfunc.load_model(model_uri)
+    if model_version != resolve_model_version(model_uri, settings.mlflow_tracking_uri):
+        raise RuntimeError("Model alias changed while loading. Retry the batch.")
 
     preds, proba = score_dataframe(enriched_df, pyfunc_model)
     if np.isnan(proba).any() or np.isnan(preds).any():
