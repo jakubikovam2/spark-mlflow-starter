@@ -1,12 +1,13 @@
-"""Tests verifying infrastructure provisioning, Feast config, and clean student TODO skeletons."""
+"""Tests for provisioning, Feast configuration, rolling features and temporal splitting."""
 
 from __future__ import annotations
 
 import importlib
 import json
 from pathlib import Path
+from unittest.mock import patch
 
-import pytest
+import pandas as pd
 import yaml
 
 from src.common.config import (
@@ -91,27 +92,53 @@ def test_makefile_recipes_use_tab_indentation() -> None:
             raise AssertionError(f"Makefile recipe line uses spaces instead of TAB: {line!r}")
 
 
-@pytest.mark.parametrize(
-    ("module_name", "kwargs"),
-    [
-        ("src.01_build_features", {"input_path": Path("data/raw_T0_train.parquet")}),
-        (
-            "src.02_train_model",
-            {
-                "entity_input": Path("data/raw_T0_train.parquet"),
-                "feast_repo": Path("feature_repo"),
-                "experiment_name": "test",
-                "model_name": "test_model",
-                "champion_alias": "champion",
-                "cutoff_date": "2026-05-15",
-            },
-        ),
-    ],
-)
-def test_student_skeletons_raise_not_implemented(module_name: str, kwargs: dict) -> None:
-    module = importlib.import_module(module_name)
-    with pytest.raises(NotImplementedError):
-        module.run(**kwargs)
+def test_rolling_features_observe_employee_and_time_boundaries() -> None:
+    build = importlib.import_module("src.01_build_features")
+    spark = build.get_spark_session("test-rolling-features", master="local[1]")
+    try:
+        # A single overtime day leaves the two windows at different times.
+        rows = [("A", day, 8.0, 0, 0.5) for day in range(31, 1, -1)]
+        rows.extend([("A", 1, 15.0, 1, 1.0), ("B", 1, 3.0, 0, 0.0)])
+        frame = spark.createDataFrame(
+            rows, ["emp_id", "event_timestamp", "daily_hours", "is_weekend_work", "billable_ratio"]
+        )
+        result = build.rolling_features(frame).collect()
+    finally:
+        spark.stop()
+
+    by_day = {(r.emp_id, r.event_timestamp): r for r in result}
+    assert len(result) == len(by_day) == len(rows)
+    assert by_day["B", 1].avg_daily_hours_7d == 3.0
+    assert by_day["A", 1].avg_daily_hours_7d == 15.0
+    assert by_day["A", 7].avg_daily_hours_7d == 9.0
+    assert by_day["A", 7].overtime_days_7d == 1
+    assert by_day["A", 8].overtime_days_7d == 0
+    assert by_day["A", 30].weekend_work_days_30d == 1
+    assert by_day["A", 31].weekend_work_days_30d == 0
+    assert by_day["A", 31].avg_daily_hours_30d == 8.0
+    assert by_day["A", 31].avg_billable_ratio_30d == 0.5
+
+
+def test_training_split_keeps_cutoff_in_validation(tmp_path: Path) -> None:
+    training = importlib.import_module("src.02_train_model")
+    path = tmp_path / "training.parquet"
+    spine = pd.DataFrame(
+        {
+            "emp_id": ["A", "A", "B"],
+            "event_timestamp": pd.to_datetime(["2026-05-15", "2026-05-14", "2026-05-16"], utc=True),
+            training.TARGET: [1, 0, 0],
+        }
+    )
+    spine.to_parquet(path, index=False)
+    with patch.object(training, "FeatureStore") as store:
+        lookup = store.return_value.get_historical_features
+        lookup.return_value.to_df.return_value = spine.assign(avg_daily_hours_7d=[8.0, 6.0, 7.0])
+        train, valid = training.temporal_split(path, tmp_path, "2026-05-15")
+
+    pd.testing.assert_frame_equal(lookup.call_args.kwargs["entity_df"], spine)
+    assert train["avg_daily_hours_7d"].tolist() == [6.0]
+    assert valid["avg_daily_hours_7d"].tolist() == [8.0, 7.0]
+    assert valid[training.TARGET].tolist() == [1, 0]
 
 
 def test_docker_compose_and_spark_dockerfile_settings() -> None:
