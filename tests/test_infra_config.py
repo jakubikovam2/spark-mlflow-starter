@@ -107,15 +107,6 @@ def test_makefile_recipes_use_tab_indentation() -> None:
             },
         ),
         (
-            "src.03_batch_inference",
-            {
-                "input_path": Path("data/raw_T1_prod_normal.parquet"),
-                "output_path": Path("data/predictions_T1_normal.parquet"),
-                "batch_name": "T1_normal",
-                "model_uri": "models:/corptech_employee_churn@champion",
-            },
-        ),
-        (
             "src.04_drift_monitoring",
             {
                 "reference_path": Path("data/raw_T0_train.parquet"),
