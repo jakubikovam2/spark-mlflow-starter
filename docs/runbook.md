@@ -103,4 +103,22 @@ make lint
 docker compose logs -f grafana mlflow
 ```
 
-<!-- TODO (Student): Add notes on any port conflicts, Feast S3 registry debugging, or Grafana alert reload steps you encountered. -->
+### Troubleshooting Notes (Observed During Local Setup)
+
+- **Port Conflicts (`POSTGRES_PORT`):** If a local PostgreSQL instance already binds host port `5432`, set `POSTGRES_PORT=5433` in `.env`. Containers inside `mlops-net` (`spark-jupyter`, `mlflow`, `grafana`) still connect to `postgres:5432` internally; host-side CLI commands should use `localhost:5433`.
+- **Cloudflare R2 Credentials Hygiene:** Keep `R2_ACCOUNT_ID`, `R2_BUCKET_NAME`, `R2_STUDENT_ACCESS_KEY_ID`, and `R2_STUDENT_SECRET_ACCESS_KEY` strictly in local `.env` (gitignored) and never commit populated values to `.env.example` (otherwise CI `gitleaks` and `test_r2_download_configuration_and_scripts` fail).
+- **Standalone Milestone 4 Execution (Outside Docker):** When running `src/04_drift_monitoring.py` from the host virtualenv (`uv run`), override container hostnames with localhost URLs:
+  ```bash
+  PROMETHEUS_PUSHGATEWAY_URL=http://localhost:9091 \
+  MONITORING_POSTGRES_DSN=postgresql://mlops:mlops_local_dev@localhost:5432/mlops_monitoring \
+  PYTHONPATH=. uv run python src/04_drift_monitoring.py \
+    --reference data/raw_T0_train.parquet \
+    --current data/predictions_T2_drift.parquet \
+    --batch-name T2_drift \
+    --html-report reports/drift_T2_drift.html
+  ```
+- **Grafana Alerts & Prometheus Scrape Cadence:** Prometheus scrapes Pushgateway every `5s` (`infra/prometheus/prometheus.yml`) and Grafana evaluates provisioned alert rules every `10s` (`infra/grafana/provisioning/alerting/drift_alerts.yml`). Wait ~15 seconds after `make monitor` before refreshing `http://localhost:3000/alerting/list` or checking:
+  ```bash
+  curl -fsS http://localhost:9091/metrics | grep mlops_
+  curl -fsS -u admin:admin http://localhost:3000/api/alertmanager/grafana/api/v2/alerts
+  ```
