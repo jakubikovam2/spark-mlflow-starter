@@ -1,6 +1,6 @@
 # Student Sanity Checks & Milestones Checkpoints
 
-Use these self-verification checkpoints after setting up the stack and after completing each milestone. All expected counts and metrics below reflect the real **200-day CorpTech Cloudflare R2 dataset (`R2_PREFIX=course-2026`)**, with an `--synthetic` comparison table at the end.
+Use these self-verification checkpoints after setting up the stack and after completing each milestone. All expected counts and metrics below reflect the real **200-day CorpTech Cloudflare R2 dataset (`R2_PREFIX=course-2026/archives`)**, with an `--synthetic` comparison table at the end.
 
 ---
 
